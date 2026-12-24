@@ -3,62 +3,53 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="@orr.design_ 릴스 소재 벤치마킹 보드 정적 스냅샷">
-  <title>릴스 소재 벤치마킹 보드</title>
+  <meta name="description" content="@orr.design_ 릴스 소재 벤치마킹 보드">
+  <title>릴스 소재 보드</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <header class="hero">
-    <div class="wrap">
-      <p class="eyebrow">@orr.design_ · Reels Material Board</p>
-      <h1>릴스 소재 벤치마킹 보드</h1>
-      <p class="lead">동종업계·디자인·고객행동 소재를 출처와 반응, 오르르식으로 바꿀 각도까지 모아둔 정적 스냅샷입니다.</p>
-      <div class="meta" id="boardMeta">소재를 불러오는 중…</div>
-    </div>
-  </header>
-
   <main class="wrap">
-    <section class="toolbar" aria-label="소재 필터">
-      <label>
-        <span>검색</span>
-        <input id="searchInput" type="search" placeholder="제목, 훅, 원리, 출처 검색">
-      </label>
-      <label>
-        <span>날짜</span>
-        <select id="dateFilter"><option value="">전체 날짜</option></select>
-      </label>
-      <label>
-        <span>카테고리</span>
-        <select id="categoryFilter"><option value="">전체 카테고리</option></select>
-      </label>
-      <label>
-        <span>상태</span>
-        <select id="statusFilter">
-          <option value="">전체 상태</option>
-          <option>새 소재</option>
-          <option>찜</option>
-          <option>보류</option>
-          <option>제외</option>
+    <header class="page-head">
+      <h1>릴스 소재 보드</h1>
+      <div class="status-summary" id="statusSummary" aria-label="상태별 소재 수"></div>
+      <p class="head-note">상태와 메모는 이 브라우저에만 저장됩니다.</p>
+    </header>
+
+    <section class="panel filter-panel" aria-label="소재 검색과 필터">
+      <input id="searchInput" class="search" type="search" placeholder="제목, 근거, 후킹, 원고에서 검색">
+      <div class="filter-row">
+        <span class="filter-label">분야</span>
+        <div class="pill-group" id="categoryFilters"></div>
+      </div>
+      <div class="filter-row">
+        <span class="filter-label">출처</span>
+        <div class="pill-group" id="sourceFilters"></div>
+      </div>
+      <div class="filter-row">
+        <span class="filter-label">상태</span>
+        <div class="pill-group" id="statusFilters"></div>
+      </div>
+      <div class="filter-row">
+        <span class="filter-label">날짜</span>
+        <select id="dateFilter" class="date-select" aria-label="날짜 필터">
+          <option value="">전체</option>
         </select>
-      </label>
+      </div>
     </section>
 
     <p class="result-count" id="resultCount" aria-live="polite"></p>
-    <section class="grid" id="materialGrid" aria-live="polite"></section>
-    <section class="empty" id="emptyState" hidden>
+    <section id="materialGroups" aria-live="polite"></section>
+    <button id="moreButton" class="more-button" type="button" hidden></button>
+
+    <section class="panel empty" id="emptyState" hidden>
       <h2>조건에 맞는 소재가 없어요</h2>
       <p>검색어나 필터를 바꿔보세요.</p>
     </section>
-    <section class="error" id="errorState" hidden>
+    <section class="panel empty" id="errorState" hidden>
       <h2>소재 데이터를 불러오지 못했어요</h2>
-      <p>GitHub Pages 또는 로컬 웹 서버에서 열어주세요. 파일로 직접 열면 브라우저 보안 정책 때문에 JSON을 읽지 못할 수 있습니다.</p>
+      <p>GitHub Pages 또는 로컬 웹 서버에서 열어주세요.</p>
     </section>
   </main>
-
-  <footer class="wrap footer">
-    <p>매일 자동 수집은 Muse의 소재보드에서 일어나며, 이 GitHub 정적 버전은 내보낸 시점의 스냅샷입니다.</p>
-  </footer>
-
   <script src="app.js" defer></script>
 </body>
 </html>

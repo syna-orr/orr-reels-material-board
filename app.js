@@ -1,19 +1,41 @@
-const STORAGE_KEY = "orr-reels-material-board-state-v1";
-const grid = document.querySelector("#materialGrid");
+const STORAGE_KEY = "orr-reels-material-board-state-v2";
+const LEGACY_STORAGE_KEY = "orr-reels-material-board-state-v1";
+const STATUSES = ["새 소재", "제작 중", "올림", "보류", "제외"];
+const PAGE_DATE_GROUPS = 7;
+
+const searchInput = document.querySelector("#searchInput");
+const categoryFilters = document.querySelector("#categoryFilters");
+const sourceFilters = document.querySelector("#sourceFilters");
+const statusFilters = document.querySelector("#statusFilters");
+const dateFilter = document.querySelector("#dateFilter");
+const statusSummary = document.querySelector("#statusSummary");
+const resultCount = document.querySelector("#resultCount");
+const groupsEl = document.querySelector("#materialGroups");
+const moreButton = document.querySelector("#moreButton");
 const emptyState = document.querySelector("#emptyState");
 const errorState = document.querySelector("#errorState");
-const resultCount = document.querySelector("#resultCount");
-const boardMeta = document.querySelector("#boardMeta");
-const searchInput = document.querySelector("#searchInput");
-const dateFilter = document.querySelector("#dateFilter");
-const categoryFilter = document.querySelector("#categoryFilter");
-const statusFilter = document.querySelector("#statusFilter");
 
 let materials = [];
+let activeCategory = "";
+let activeSource = "";
+let activeStatus = "";
+let visibleDateGroups = PAGE_DATE_GROUPS;
+const openKeys = new Set();
+
+function normalizeStatus(status) {
+  if (status === "찜") return "제작 중";
+  return STATUSES.includes(status) ? status : "새 소재";
+}
 
 function loadLocalState() {
   try {
-    return JSON.parse(localStorage.getItem(STORAGE_KEY)) || {};
+    const current = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    if (current) return current;
+    const legacy = JSON.parse(localStorage.getItem(LEGACY_STORAGE_KEY)) || {};
+    Object.values(legacy).forEach((item) => {
+      if (item?.status) item.status = normalizeStatus(item.status);
+    });
+    return legacy;
   } catch {
     return {};
   }
@@ -36,117 +58,241 @@ function escapeHtml(value = "") {
     .replaceAll("'", "&#039;");
 }
 
-function uniqueValues(key) {
-  return [...new Set(materials.map((item) => item[key]).filter(Boolean))].sort().reverse();
-}
-
-function fillFilter(select, values) {
-  for (const value of values) {
-    const option = document.createElement("option");
-    option.value = value;
-    option.textContent = value;
-    select.append(option);
-  }
+function sourceType(material) {
+  return String(material.sourceUrl || "").includes("instagram.com") ? "인스타" : "인터넷";
 }
 
 function currentStatus(material, localState) {
-  return localState[materialKey(material)]?.status || material.status || "새 소재";
+  return normalizeStatus(localState[materialKey(material)]?.status || material.status);
 }
 
 function currentMemo(material, localState) {
   return localState[materialKey(material)]?.memo ?? material.memo ?? "";
 }
 
+function uniqueValues(values) {
+  return [...new Set(values.filter(Boolean))];
+}
+
+function renderPills(container, values, activeValue, onSelect) {
+  const allValues = ["", ...values];
+  container.innerHTML = allValues.map((value) => `
+    <button type="button" class="filter-pill ${value === activeValue ? "active" : ""}" data-value="${escapeHtml(value)}">
+      ${escapeHtml(value || "전체")}
+    </button>`).join("");
+  container.querySelectorAll("button").forEach((button) => {
+    button.addEventListener("click", () => {
+      onSelect(button.dataset.value);
+      visibleDateGroups = PAGE_DATE_GROUPS;
+      render();
+    });
+  });
+}
+
 function searchableText(material) {
   return [
-    material.title,
-    material.category,
-    material.hook,
-    material.principle,
-    material.orrAngle,
-    material.firstScene,
-    material.sourceLabel,
-    material.evidenceNote,
-    material.saveCriteria
+    material.title, material.category, material.hook, material.principle,
+    material.whyItWorks, material.orrAngle, material.firstScene,
+    material.changeSteps, material.saveCriteria, material.evidenceNote,
+    material.caution, material.sourceLabel, material.reactionNote
   ].join(" ").toLocaleLowerCase("ko-KR");
 }
 
-function detailSection(title, body, className = "") {
+function formatDateHeading(dateText) {
+  const date = new Date(`${dateText}T00:00:00+09:00`);
+  if (Number.isNaN(date.getTime())) return dateText;
+  return new Intl.DateTimeFormat("ko-KR", {
+    timeZone: "Asia/Seoul", month: "long", day: "numeric", weekday: "long"
+  }).format(date);
+}
+
+function detailSection(title, body, options = {}) {
   if (!body) return "";
-  return `<section class="${className}"><h3>${escapeHtml(title)}</h3><p>${escapeHtml(body)}</p></section>`;
+  const bodyHtml = options.hook
+    ? `<div class="hook-box">${escapeHtml(body)}</div>`
+    : `<p>${escapeHtml(body)}</p>`;
+  const copyButton = options.copy
+    ? `<button type="button" class="small-copy" data-copy-text="${escapeHtml(body)}">복사</button>`
+    : "";
+  return `
+    <section class="detail-section">
+      <div class="detail-head"><h3>${escapeHtml(title)}</h3>${copyButton}</div>
+      ${bodyHtml}
+    </section>`;
+}
+
+function materialText(material) {
+  return [
+    `[${material.category}] ${material.title}`,
+    "",
+    `후킹: ${material.hook}`,
+    "",
+    `핵심 원리: ${material.principle}`,
+    "",
+    `왜 반응했는가: ${material.whyItWorks}`,
+    "",
+    `오르르식으로 바꿀 각도: ${material.orrAngle}`,
+    "",
+    `첫 2초 화면: ${material.firstScene}`,
+    "",
+    `변화 단계:\n${material.changeSteps}`,
+    "",
+    `저장 기준: ${material.saveCriteria}`,
+    "",
+    `근거: ${material.evidenceNote}`,
+    "",
+    `주의: ${material.caution}`,
+    "",
+    `출처: ${material.sourceLabel} ${material.sourceUrl}`,
+    `확인된 반응: ${material.reactionNote}`
+  ].join("\n");
+}
+
+function researchRequestText(material) {
+  return `아래 릴스 소재를 더 깊이 조사해줘. 원본 근거와 해석을 구분하고, 과장된 주장은 줄여줘. 시청자가 첫 2초에 멈출 이유, 장면 구성, 35~45초 원고 초안까지 제안해줘.\n\n${materialText(material)}`;
+}
+
+async function copyText(text, button) {
+  const original = button.textContent;
+  try {
+    await navigator.clipboard.writeText(text);
+    button.textContent = "복사됨";
+  } catch {
+    button.textContent = "복사 실패";
+  }
+  window.setTimeout(() => { button.textContent = original; }, 1400);
+}
+
+function cardHtml(material, index, localState) {
+  const key = materialKey(material);
+  const status = currentStatus(material, localState);
+  const memo = currentMemo(material, localState);
+  const source = sourceType(material);
+  const categoryClass = ["가격·신뢰", "브랜드 인상", "AI 시대"].includes(material.category) ? "alt" : "";
+  const statusOptions = STATUSES.map((value) =>
+    `<option ${value === status ? "selected" : ""}>${value}</option>`).join("");
+
+  return `
+    <article class="card ${openKeys.has(key) ? "open" : ""}" data-key="${escapeHtml(key)}">
+      <div class="card-main">
+        <button type="button" class="card-toggle" aria-expanded="${openKeys.has(key)}">
+          <span class="number-badge">${String(index + 1).padStart(2, "0")}</span>
+          <span>
+            <span class="card-title">${escapeHtml(material.title)}</span>
+            <span class="tag-row">
+              <span class="tag category ${categoryClass}">${escapeHtml(material.category)}</span>
+              <span class="tag">${source}</span>
+              ${material.reactionNote ? `<span class="reaction">${escapeHtml(material.reactionNote)}</span>` : ""}
+            </span>
+          </span>
+        </button>
+        <select class="status-select" data-status="${status}" aria-label="${escapeHtml(material.title)} 상태">
+          ${statusOptions}
+        </select>
+      </div>
+      <div class="card-detail">
+        <div class="copy-actions">
+          <button type="button" class="copy-button primary research-copy">자세히 조사 요청 복사</button>
+          <button type="button" class="copy-button material-copy">소재 내용만 복사</button>
+        </div>
+        ${detailSection("후킹", material.hook, { hook: true, copy: true })}
+        ${detailSection("핵심 원리", material.principle)}
+        ${detailSection("왜 반응했는가", material.whyItWorks)}
+        ${detailSection("오르르식으로 바꿀 각도", material.orrAngle)}
+        ${detailSection("첫 2초 화면", material.firstScene)}
+        ${detailSection("하나씩 바꾸는 변화 단계", material.changeSteps)}
+        ${detailSection("저장 기준", material.saveCriteria)}
+        ${detailSection("근거", material.evidenceNote)}
+        ${detailSection("주의", material.caution)}
+        <section class="detail-section">
+          <h3>원본 링크</h3>
+          <p>${escapeHtml(material.sourceLabel)}<br>
+            <a class="source-link" href="${escapeHtml(material.sourceUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(material.sourceUrl)}</a>
+          </p>
+        </section>
+        <section class="detail-section">
+          <h3>메모</h3>
+          <textarea class="memo-input" placeholder="메모를 입력하세요">${escapeHtml(memo)}</textarea>
+        </section>
+      </div>
+    </article>`;
+}
+
+function renderSummary(localState) {
+  const counts = Object.fromEntries(STATUSES.map((status) => [status, 0]));
+  materials.forEach((material) => { counts[currentStatus(material, localState)] += 1; });
+  statusSummary.innerHTML = STATUSES.map((status) =>
+    `<span class="summary-chip">${status} <strong>${counts[status]}</strong></span>`).join("");
 }
 
 function render() {
   const localState = loadLocalState();
   const query = searchInput.value.trim().toLocaleLowerCase("ko-KR");
   const filtered = materials.filter((material) => {
+    if (activeCategory && material.category !== activeCategory) return false;
+    if (activeSource && sourceType(material) !== activeSource) return false;
+    if (activeStatus && currentStatus(material, localState) !== activeStatus) return false;
     if (dateFilter.value && material.batchDate !== dateFilter.value) return false;
-    if (categoryFilter.value && material.category !== categoryFilter.value) return false;
-    if (statusFilter.value && currentStatus(material, localState) !== statusFilter.value) return false;
     if (query && !searchableText(material).includes(query)) return false;
     return true;
   });
 
+  renderSummary(localState);
+  renderPills(categoryFilters, uniqueValues(materials.map((item) => item.category)), activeCategory, (value) => { activeCategory = value; });
+  renderPills(sourceFilters, ["인스타", "인터넷"], activeSource, (value) => { activeSource = value; });
+  renderPills(statusFilters, STATUSES, activeStatus, (value) => { activeStatus = value; });
+
+  const grouped = new Map();
+  filtered.forEach((material) => {
+    if (!grouped.has(material.batchDate)) grouped.set(material.batchDate, []);
+    grouped.get(material.batchDate).push(material);
+  });
+  const dates = [...grouped.keys()].sort().reverse();
+  const visibleDates = dates.slice(0, visibleDateGroups);
+
   resultCount.textContent = `전체 ${materials.length}개 중 ${filtered.length}개 표시`;
   emptyState.hidden = filtered.length !== 0;
-  grid.innerHTML = filtered.map((material) => {
-    const key = materialKey(material);
-    const status = currentStatus(material, localState);
-    const memo = currentMemo(material, localState);
-    const statuses = ["새 소재", "찜", "보류", "제외"]
-      .map((value) => `<option ${value === status ? "selected" : ""}>${value}</option>`)
-      .join("");
+  groupsEl.innerHTML = visibleDates.map((date) => `
+    <section class="date-group">
+      <div class="date-head">
+        <h2>${escapeHtml(formatDateHeading(date))}</h2>
+        <span>${escapeHtml(date)} · ${grouped.get(date).length}개</span>
+      </div>
+      <div class="card-list">
+        ${grouped.get(date).map((material, index) => cardHtml(material, index, localState)).join("")}
+      </div>
+    </section>`).join("");
 
-    return `
-      <article class="card" data-key="${escapeHtml(key)}">
-        <div class="card-top">
-          <span class="pill">${escapeHtml(material.category)}</span>
-          <span class="date">${escapeHtml(material.batchDate)}</span>
-          <span class="reaction">${escapeHtml(material.reactionNote)}</span>
-        </div>
-        <h2>${escapeHtml(material.title)}</h2>
-        <p class="hook">${escapeHtml(material.hook)}</p>
-        <p class="principle"><strong>핵심 원리</strong><br>${escapeHtml(material.principle)}</p>
-        <p class="source">
-          <strong>출처</strong><br>
-          ${escapeHtml(material.sourceLabel)}<br>
-          <a href="${escapeHtml(material.sourceUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(material.sourceUrl)}</a>
-        </p>
-        <details>
-          <summary>상세 보기</summary>
-          <div class="detail">
-            ${detailSection("왜 반응했는가", material.whyItWorks)}
-            ${detailSection("오르르식으로 바꿀 각도", material.orrAngle)}
-            ${detailSection("첫 2초 화면", material.firstScene)}
-            ${detailSection("하나씩 바꾸는 변화 단계", material.changeSteps)}
-            ${detailSection("저장 기준", material.saveCriteria)}
-            ${detailSection("근거", material.evidenceNote)}
-            ${detailSection("주의", material.caution, "caution")}
-          </div>
-        </details>
-        <div class="actions">
-          <label>상태
-            <select class="status-select" aria-label="${escapeHtml(material.title)} 상태">${statuses}</select>
-          </label>
-          <label>메모
-            <textarea class="memo-input" placeholder="이 브라우저에만 저장됩니다">${escapeHtml(memo)}</textarea>
-          </label>
-        </div>
-      </article>`;
-  }).join("");
+  const remainingDates = dates.length - visibleDates.length;
+  moreButton.hidden = remainingDates <= 0;
+  moreButton.textContent = `이전 소재 더 보기 (${remainingDates}일 더 있음)`;
 
-  grid.querySelectorAll(".card").forEach((card) => {
+  groupsEl.querySelectorAll(".card").forEach((card) => {
     const key = card.dataset.key;
+    const material = materials.find((item) => materialKey(item) === key);
+    card.querySelector(".card-toggle").addEventListener("click", () => {
+      if (openKeys.has(key)) openKeys.delete(key); else openKeys.add(key);
+      render();
+    });
     card.querySelector(".status-select").addEventListener("change", (event) => {
       const state = loadLocalState();
       state[key] = { ...state[key], status: event.target.value };
       saveLocalState(state);
-      if (statusFilter.value) render();
+      render();
     });
     card.querySelector(".memo-input").addEventListener("input", (event) => {
       const state = loadLocalState();
       state[key] = { ...state[key], memo: event.target.value };
       saveLocalState(state);
+    });
+    card.querySelector(".research-copy").addEventListener("click", (event) => {
+      copyText(researchRequestText(material), event.currentTarget);
+    });
+    card.querySelector(".material-copy").addEventListener("click", (event) => {
+      copyText(materialText(material), event.currentTarget);
+    });
+    card.querySelectorAll("[data-copy-text]").forEach((button) => {
+      button.addEventListener("click", () => copyText(button.dataset.copyText, button));
     });
   });
 }
@@ -157,21 +303,32 @@ async function init() {
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const data = await response.json();
     materials = Array.isArray(data.materials) ? data.materials : [];
-    boardMeta.textContent = `${data.exportedAt || ""} 스냅샷 · 소재 ${materials.length}개`;
-    fillFilter(dateFilter, uniqueValues("batchDate"));
-    fillFilter(categoryFilter, uniqueValues("category"));
+    const dates = uniqueValues(materials.map((item) => item.batchDate)).sort().reverse();
+    dates.forEach((date) => {
+      const option = document.createElement("option");
+      option.value = date;
+      option.textContent = date;
+      dateFilter.append(option);
+    });
     render();
   } catch (error) {
     console.error(error);
-    boardMeta.textContent = "데이터를 불러오지 못했습니다.";
     errorState.hidden = false;
     resultCount.textContent = "";
   }
 }
 
-[searchInput, dateFilter, categoryFilter, statusFilter].forEach((element) => {
-  element.addEventListener("input", render);
-  element.addEventListener("change", render);
+searchInput.addEventListener("input", () => {
+  visibleDateGroups = PAGE_DATE_GROUPS;
+  render();
+});
+dateFilter.addEventListener("change", () => {
+  visibleDateGroups = PAGE_DATE_GROUPS;
+  render();
+});
+moreButton.addEventListener("click", () => {
+  visibleDateGroups += PAGE_DATE_GROUPS;
+  render();
 });
 
 init();
