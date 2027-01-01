@@ -59,7 +59,20 @@ function escapeHtml(value = "") {
 }
 
 function sourceType(material) {
-  return String(material.sourceUrl || "").includes("instagram.com") ? "인스타" : "인터넷";
+  if (material.materialType) return material.materialType;
+  return String(material.sourceUrl || "").includes("instagram.com") ? "레퍼런스" : "연구·과정";
+}
+
+function referenceInfo(material) {
+  const url = material.referenceUrl || (String(material.sourceUrl || "").includes("instagram.com") ? material.sourceUrl : "");
+  const label = material.referenceLabel || (url ? material.sourceLabel : "");
+  return { url, label, summary: material.referenceSummary || "" };
+}
+
+function evidenceInfo(material) {
+  const url = material.evidenceUrl || (String(material.sourceUrl || "").includes("instagram.com") ? "" : material.sourceUrl || "");
+  const label = material.evidenceLabel || (url ? material.sourceLabel : "");
+  return { url, label };
 }
 
 function currentStatus(material, localState) {
@@ -94,7 +107,9 @@ function searchableText(material) {
     material.title, material.category, material.hook, material.principle,
     material.whyItWorks, material.orrAngle, material.firstScene,
     material.changeSteps, material.saveCriteria, material.evidenceNote,
-    material.caution, material.sourceLabel, material.reactionNote
+    material.caution, material.sourceLabel, material.reactionNote,
+    material.materialType, material.referenceLabel, material.referenceSummary,
+    material.evidenceLabel
   ].join(" ").toLocaleLowerCase("ko-KR");
 }
 
@@ -122,8 +137,11 @@ function detailSection(title, body, options = {}) {
 }
 
 function materialText(material) {
+  const reference = referenceInfo(material);
+  const evidence = evidenceInfo(material);
   return [
     `[${material.category}] ${material.title}`,
+    `소재 종류: ${sourceType(material)}`,
     "",
     `후킹: ${material.hook}`,
     "",
@@ -143,8 +161,14 @@ function materialText(material) {
     "",
     `주의: ${material.caution}`,
     "",
-    `출처: ${material.sourceLabel} ${material.sourceUrl}`,
-    `확인된 반응: ${material.reactionNote}`
+    reference.url
+      ? `레퍼런스 릴스: ${reference.label} ${reference.url}`
+      : "레퍼런스 릴스: 없음",
+    `원본 내용 요약: ${reference.summary || "없음"}`,
+    `확인된 반응: ${material.reactionNote || "확인된 반응 없음"}`,
+    evidence.url
+      ? `근거 출처: ${evidence.label} ${evidence.url}`
+      : "근거 출처: 없음"
   ].join("\n");
 }
 
@@ -157,7 +181,8 @@ function researchRequestText(material) {
 
 아래 소재 카드는 원본 게시물이나 연구의 전사가 아니다. 소재보드가 원본을 바탕으로 만든 제작 제안이 섞여 있다.
 
-- ‘출처’, ‘근거’, ‘확인된 반응’은 원본에서 다시 확인해야 할 정보다.
+- ‘레퍼런스 릴스’, ‘원본 내용 요약’, ‘확인된 반응’, ‘근거 출처’는 원본에서 다시 확인해야 할 정보다.
+- ‘레퍼런스 릴스: 없음’이면 원본 릴스가 없는 연구·과정 소재다. 없는 원본 릴스나 반응을 지어내지 마라.
 - ‘제목’, ‘후킹’, ‘핵심 원리’, ‘왜 반응했는가’, ‘오르르식으로 바꿀 각도’, ‘첫 2초 화면’, ‘변화 단계’, ‘저장 기준’은 보드가 만든 제작 제안·예시·해석이다.
 - 카드 속 음식, 상품, 인물, 가격, 장면 같은 구체적인 예시는 원본에 있었다고 가정하지 마라. 원본 확인 전까지 실제 사례가 아니다.
 - 보드가 만든 예시는 원본을 베낀 내용이 아니므로, 표절을 피하려고 억지로 버릴 필요는 없다. 더 좋은 장면이 있으면 수정하거나 교체해도 된다.
@@ -309,10 +334,18 @@ function cardHtml(material, index, localState) {
         ${detailSection("근거", material.evidenceNote)}
         ${detailSection("주의", material.caution)}
         <section class="detail-section">
-          <h3>원본 링크</h3>
-          <p>${escapeHtml(material.sourceLabel)}<br>
-            <a class="source-link" href="${escapeHtml(material.sourceUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(material.sourceUrl)}</a>
-          </p>
+          <h3>레퍼런스 릴스</h3>
+          ${referenceInfo(material).url ? `<p>${escapeHtml(referenceInfo(material).label)}<br>
+            <a class="source-link" href="${escapeHtml(referenceInfo(material).url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(referenceInfo(material).url)}</a>
+          </p>` : "<p>레퍼런스 릴스 없음</p>"}
+        </section>
+        ${detailSection("원본 내용 요약", referenceInfo(material).summary)}
+        ${detailSection("확인된 반응", material.reactionNote)}
+        <section class="detail-section">
+          <h3>근거 출처</h3>
+          ${evidenceInfo(material).url ? `<p>${escapeHtml(evidenceInfo(material).label)}<br>
+            <a class="source-link" href="${escapeHtml(evidenceInfo(material).url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(evidenceInfo(material).url)}</a>
+          </p>` : "<p>근거 출처 없음</p>"}
         </section>
         <section class="detail-section">
           <h3>메모</h3>
@@ -343,7 +376,7 @@ function render() {
 
   renderSummary(localState);
   renderPills(categoryFilters, uniqueValues(materials.map((item) => item.category)), activeCategory, (value) => { activeCategory = value; });
-  renderPills(sourceFilters, ["인스타", "인터넷"], activeSource, (value) => { activeSource = value; });
+  renderPills(sourceFilters, ["레퍼런스", "연구·과정"], activeSource, (value) => { activeSource = value; });
   renderPills(statusFilters, STATUSES, activeStatus, (value) => { activeStatus = value; });
 
   const grouped = new Map();
